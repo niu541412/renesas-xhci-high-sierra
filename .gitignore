@@ -1,0 +1,7 @@
+*.bin
+*.kext/
+AppleUSBXHCI
+*.pyc
+__pycache__/
+.DS_Store
+*.log
