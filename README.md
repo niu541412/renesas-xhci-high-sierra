@@ -1,12 +1,16 @@
-# Renesas USB 3.0 · AppleUSBXHCI P05
+# macOS High Sierra 10.13.6 上 Renesas USB 3.0 扩展卡的读取延迟修复
+
+这个补丁修改苹果的 `AppleUSBXHCI` 驱动，解决 Intel Mac 上的 Renesas USB 3.0 扩展卡能识别 U 盘，但挂载缓慢、单次读取要等数秒的问题。
+
+仅适用于 **macOS 10.13.6（17G14042）** 和 **Renesas PCI ID `1912:0015`**。
 
 > [!WARNING]
 > **安装和使用本补丁需要关闭 SIP（System Integrity Protection）。**
 > **Requires SIP disabled. Experimental, system-wide kernel driver patch.**
 >
-> P05 修改苹果系统驱动，导致原签名失效。关闭 SIP 会降低整机保护，影响同一台 Mac 上的其他系统。补丁可能造成 USB 失效、无法启动或数据丢失。只建议在有独立备份、可现场恢复的测试机上使用。保留 P05 期间请勿直接重新开启 SIP。仅离线生成补丁无需关闭 SIP。
+> 修改驱动会使苹果的原始签名失效。关闭 SIP 会降低整机保护，影响同一台 Mac 上的其他系统。补丁可能造成 USB 失效、无法启动或数据丢失。只建议在有独立备份、可现场恢复的测试机上使用。请先恢复原版驱动，再重新开启 SIP。仅离线生成补丁无需关闭 SIP。
 
-本项目针对 Intel Mac 上 Renesas USB 3.0 扩展卡能识别 U 盘、每次读取却要等数秒的问题。仓库只提供脚本，用户从本机原版驱动生成补丁，不含苹果驱动文件。
+仓库只提供脚本。生成器在本机读取原版驱动，核对 SHA-256 后生成修补版。仓库不包含苹果驱动文件。
 
 ## 适用范围
 
@@ -17,9 +21,9 @@
 
 ## 原理与实测
 
-P05 在 AppleUSBXHCIRequest::prepare 中改动 7 个字节，将非等时传输的中断目标从 1 调整到 0。涉及五处直接设置和两处传给 addTD 的参数。保留 IMOD 设置和等时传输路径。
+补丁在 `AppleUSBXHCIRequest::prepare` 中改动 7 个字节，将非等时传输的中断目标从 1 调整到 0。涉及五处直接设置和两处传给 addTD 的参数。保留 IMOD 设置和等时传输路径。
 
-原版首批 512 字节读取每次约 6.14 秒，控制器计数约每 2.048 秒推进一次。P05 下 SanDisk Extreme 以 SuperSpeed 连接，exFAT 卷正常挂载。两次绕过文件缓存的 128 MiB 顺序读取分别为 **213.26 和 213.88 MB/s**。另两次读取内容的 SHA-256 一致。结果支持中断路由假设，尚未直接跟踪硬件中断。
+原版首批 512 字节读取每次约 6.14 秒，控制器计数约每 2.048 秒推进一次。安装补丁并重启后，SanDisk Extreme 以 SuperSpeed 连接，exFAT 卷正常挂载。两次绕过文件缓存的 128 MiB 顺序读取分别为 **213.26 和 213.88 MB/s**。另两次读取内容的 SHA-256 一致。结果支持中断路由假设，尚未直接跟踪硬件中断。
 
 仅在一台机器验证。未验证主动写入、热插拔、睡眠唤醒、多设备和长期稳定性。公开版脚本已通过原版生成、逐字节比对、逆向还原、错误输入拒绝及设备检查。实机安装使用早期脚本，未重复执行公开版的管理员安装和回滚流程。
 
@@ -33,15 +37,15 @@ bash manage.sh check
 KEXT=/System/Library/Extensions/IOUSBHostFamily.kext
 REL=Contents/PlugIns/AppleUSBXHCI.kext/Contents/MacOS/AppleUSBXHCI
 /usr/bin/python -ES test-roundtrip.py "$KEXT/$REL"
-/usr/bin/python -ES p05.py "$KEXT/$REL" P05.bin
+/usr/bin/python -ES patch_xhci.py "$KEXT/$REL" AppleUSBXHCI-patched.bin
 ```
 
-生成器拒绝覆盖已有文件。安装脚本会从备份重新生成，无需复制 P05.bin。可用 `p05.py --reverse P05.bin original.bin` 在本地验证逆向还原，这一步只生成文件。
+生成器拒绝覆盖已有文件。安装脚本会从备份重新生成，无需复制 AppleUSBXHCI-patched.bin。可用 `/usr/bin/python -ES patch_xhci.py --reverse AppleUSBXHCI-patched.bin original.bin` 在本地验证逆向还原，这一步只生成文件。
 
 | 文件 | SHA-256 |
 | --- | --- |
 | 原版 AppleUSBXHCI | `e55a67af70dabd133c501de1d67067c1eefa923cce8db6a9bf9d81bfb5801858` |
-| P05 | `6b1b96e5f01b48372f56398c5d3f5ba163b6532393ff92784a013ab4e3584d9c` |
+| 修补版 AppleUSBXHCI | `6b1b96e5f01b48372f56398c5d3f5ba163b6532393ff92784a013ab4e3584d9c` |
 
 ## 备份与安装
 
@@ -64,7 +68,7 @@ csrutil status
 sudo /bin/bash manage.sh install /Volumes/BackupDisk/IOUSBHostFamily.original.kext
 ```
 
-4. 检查安装输出及缓存构建结果。P05 的签名失效符合预期。若安装或缓存构建失败，脚本会尝试恢复原版。**如果报错、回滚失败或无法确认缓存状态，请勿重启。** 成功后手动重启，再运行 `bash manage.sh check`、`system_profiler SPUSBDataType` 和 `diskutil list external physical`。check 只验证磁盘文件和硬件，不能证明运行中的内核已加载补丁。
+4. 检查安装输出及缓存构建结果。修补后的 AppleUSBXHCI 会显示签名失效。若安装或缓存构建失败，脚本会尝试恢复原版。**如果报错、回滚失败或无法确认缓存状态，请勿重启。** 成功后手动重启，再运行 `bash manage.sh check`、`system_profiler SPUSBDataType` 和 `diskutil list external physical`。check 只验证磁盘文件和硬件，不能证明运行中的内核已加载补丁。
 
 ## 卸载和恢复 SIP
 

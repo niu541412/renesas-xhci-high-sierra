@@ -15,7 +15,7 @@ digest() { shasum -a 256 "$1" | awk '{print $1}'; }
 current=$(digest "$live/$rel")
 case "$current" in
     "$base") echo "Original driver" ;;
-    "$patched") echo "P05 driver" ;;
+    "$patched") echo "Patched AppleUSBXHCI driver for Renesas 1912:0015" ;;
     *) fail "Unknown driver hash" ;;
 esac
 case "${1:-check}" in
@@ -34,7 +34,7 @@ if len(matches) != 1:
         [ "${1:-check}" = install ] || exit 0
         [ "$current" = "$base" ] || fail "Already patched"
         ;;
-    restore) [ "$current" = "$patched" ] || fail "Expected P05" ;;
+    restore) [ "$current" = "$patched" ] || fail "Expected patched AppleUSBXHCI" ;;
     *) fail "Usage: $0 check | install /absolute/backup.kext | restore /absolute/backup.kext" ;;
 esac
 [ "$EUID" = 0 ] || fail "Administrator privileges required"
@@ -43,7 +43,7 @@ csrutil status | grep -q '^System Integrity Protection status: disabled\.$' || f
 backup=$2
 [ "$(digest "$backup/$rel")" = "$base" ] || fail "Invalid backup"
 codesign --verify --deep --strict "$backup"
-work=$(mktemp -d /private/tmp/renesas-p05.XXXXXXXX)
+work=$(mktemp -d /private/tmp/renesas-xhci.XXXXXXXX)
 trap 'rm -rf "$work"' EXIT
 # Stage the verified copy before touching the installed driver.
 cp "$backup/$rel" "$work/original"
@@ -63,12 +63,12 @@ if [ "$1" = restore ]; then
     restore_original
 else
     diff -qr "$backup" "$live" || fail "Backup differs from installed bundle"
-    /usr/bin/python -ES p05.py "$work/original" "$work/P05.bin"
-    [ "$(digest "$work/P05.bin")" = "$patched" ] || fail "Invalid P05"
-    if ! replace_driver "$work/P05.bin" "$patched"; then
+    /usr/bin/python -ES patch_xhci.py "$work/original" "$work/AppleUSBXHCI-patched.bin"
+    [ "$(digest "$work/AppleUSBXHCI-patched.bin")" = "$patched" ] || fail "Invalid patched driver hash"
+    if ! replace_driver "$work/AppleUSBXHCI-patched.bin" "$patched"; then
         echo "Installation failed. Attempting rollback." >&2
         restore_original
         exit 1
     fi
-    echo "P05 installed. Review cache output before restarting."
+    echo "AppleUSBXHCI patch installed. Review cache output before restarting."
 fi

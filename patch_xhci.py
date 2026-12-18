@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-"""Generate or reverse P05 offline. Compatible with Python 2.7 and Python 3."""
+"""Apply or reverse the Renesas 1912:0015 AppleUSBXHCI fix for macOS 10.13.6 (17G14042) offline."""
 from __future__ import print_function
 import argparse
 import hashlib
@@ -30,7 +30,7 @@ def transform(data, reverse=False):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--reverse', action='store_true', help='recover original bytes from P05')
+    parser.add_argument('--reverse', action='store_true', help='recover original bytes from a patched AppleUSBXHCI file')
     parser.add_argument('source')
     parser.add_argument('output', help='new file, never overwritten')
     args = parser.parse_args()
